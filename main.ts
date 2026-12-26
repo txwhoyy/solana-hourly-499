@@ -8,11 +8,15 @@
 // Strategy (deterministic: no clock, no environment, no randomness):
 //   score = (0.65 * 18-bar momentum + 0.35 * 6-bar confirmation) / volatility,
 //   where volatility is the stdev of the last 18 hourly log returns, scaled to the
-//   18-bar horizon. Hold only the top-2 scoring symbols, 15% of equity each.
-//   Exit symmetrically at +6% / -6% versus cost, or when momentum breaks
-//   (6-bar momentum below -2%, score negative after 6 bars, out of the top-2
-//   after 12 bars, or 18 bars held at most — the periodic rebalance that keeps
-//   trade count up in the final 72 bars). A 3-bar cooldown follows every sale.
+//   18-bar horizon. Hold only the top-2 scoring symbols, 15% of equity each, and
+//   only on a strict entry bar (score above 0.30, 18-bar momentum above +1.5%,
+//   6-bar momentum still positive): weak signals mostly paid fees and exited on
+//   the first momentum wobble, so they are no longer bought at all. Exit
+//   symmetrically at +6% / -6% versus cost, or when momentum breaks
+//   (6-bar momentum below -2%, score negative after 10 bars, out of the top-2
+//   after 18 bars, or 24 bars held at most — the periodic rebalance that keeps
+//   trade count up in the final 72 bars). A 6-bar cooldown follows every sale,
+//   so a name just sold cannot be re-bought on the next noisy uptick.
 //   If the median 18-bar momentum across the universe is negative, no new
 //   normal buys: stay in cash while buy-and-hold bleeds. Only a small 5% probe
 //   of the strongest relative name is allowed after 12 quiet bars, so the
@@ -39,8 +43,8 @@ const SLICE = 0.15;
 const PROBE_SLICE = 0.05;
 const TAKE_PROFIT = 0.06;
 const STOP_LOSS = -0.06;
-const MAX_HOLD_BARS = 18;
-const COOLDOWN_BARS = 3;
+const MAX_HOLD_BARS = 24;
+const COOLDOWN_BARS = 6;
 const QUIET_BARS_BEFORE_PROBE = 12;
 const MAX_SLIPPAGE_BPS = 400;
 
@@ -133,8 +137,8 @@ await runBars({
       const momentumBroke =
         sig === undefined ||
         sig.momShort < -0.02 ||
-        (held >= 6 && sig.score < 0) ||
-        (held >= 12 && sig.rank > TOP_N);
+        (held >= 10 && sig.score < 0) ||
+        (held >= 18 && sig.rank > TOP_N);
       if (
         pnl >= TAKE_PROFIT ||
         pnl <= STOP_LOSS ||
@@ -178,7 +182,7 @@ await runBars({
 
     if (medianMom >= 0 && drawdown <= 0.18) {
       for (const sig of signals.slice(0, TOP_N)) {
-        if (sig.score > 0.15 && sig.momLong > 0.005 && sig.momShort > -0.005) {
+        if (sig.score > 0.3 && sig.momLong > 0.015 && sig.momShort > 0) {
           tryBuy(sig, SLICE);
         }
       }
